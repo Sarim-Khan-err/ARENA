@@ -1,0 +1,33 @@
+@rendermode InteractiveServer
+@page "/logout"
+@using Microsoft.AspNetCore.Components.Authorization
+@using Arena.Services
+@inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Logging Out...</PageTitle>
+
+<div class="vh-100 vw-100 d-flex align-items-center justify-content-center" style="background-color: #020617;">
+    <div class="text-center text-light">
+        <div class="spinner-border text-danger mb-3" role="status"></div>
+        <h4 class="fw-bold">DISCONNECTING...</h4>
+    </div>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        // 1. Cast the generic provider to your Custom provider
+        if (AuthStateProvider is CustomAuthStateProvider customAuth)
+        {
+            // 2. Call your method to destroy the session
+            customAuth.MarkUserAsLoggedOut();
+        }
+
+        // 3. Keep the visual "Disconnecting" screen up for half a second
+        await Task.Delay(500);
+
+        // 4. Send them back to the login screen
+        NavigationManager.NavigateTo("/login", forceLoad: true);
+    }
+}

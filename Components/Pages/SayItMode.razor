@@ -1,0 +1,330 @@
+@page "/say-it/{ScenarioId:int}"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using Arena.Services
+@using Arena.Data
+@using Arena.Data.Models
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@attribute [Authorize]
+
+@inject IGeminiService GeminiService
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<PageTitle>Say It Mode — Arena</PageTitle>
+
+@if (currentScenario == null)
+{
+    <div style="display:flex;align-items:center;justify-content:center;height:calc(100vh - 0px);">
+        <span class="arena-spinner"></span>
+    </div>
+}
+else
+{
+    <div style="display:flex;height:100vh;overflow:hidden;background:var(--cream);">
+
+        <!-- LEFT PANEL — Context -->
+        <div style="width:230px;min-width:230px;background:var(--cream-3);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:20px 18px;overflow-y:auto;gap:22px;flex-shrink:0;">
+
+            <div>
+                <div class="eyebrow eyebrow-coral" style="margin-bottom:10px;">Scenario</div>
+                <div style="background:var(--coral-pale);border:1px solid var(--coral-dim);border-radius:var(--r-xs);padding:14px;font-size:12.5px;color:var(--ink-2);line-height:1.65;">
+                    @currentScenario.Description
+                </div>
+            </div>
+
+            <div>
+                <div class="eyebrow" style="margin-bottom:10px;">Your Goals</div>
+                <div style="display:flex;flex-direction:column;gap:0;">
+                    @foreach (var (goal, done) in goals)
+                    {
+                        <div style="display:flex;align-items:flex-start;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;color:@(done ? "var(--ink-3)" : "var(--ink-2)");text-decoration:@(done ? "line-through" : "none");">
+                            <div style="width:8px;height:8px;border-radius:50%;background:@(done ? "var(--border)" : "var(--coral)");flex-shrink:0;margin-top:3px;"></div>
+                            @goal
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <div class="eyebrow">Stress Level</div>
+                    <div style="font-family:var(--font-mono);font-size:0.6rem;font-weight:500;color:var(--pink);">@stressLabel</div>
+                </div>
+                <div class="stress-bar-track">
+                    <div class="stress-bar-fill" style="width:@(stressLevel)%;"></div>
+                </div>
+            </div>
+
+            <div>
+                <div class="eyebrow" style="margin-bottom:10px;">Turn</div>
+                <div style="font-family:var(--font-display);font-size:2.2rem;font-weight:800;letter-spacing:-0.04em;color:var(--ink);line-height:1;">@turnCount</div>
+                <div style="font-family:var(--font-mono);font-size:0.58rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);margin-top:2px;">exchanges</div>
+            </div>
+
+        </div>
+
+        <!-- CENTER — Chat -->
+        <div style="flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden;">
+
+            <!-- Chat top bar -->
+            <div style="padding:14px 20px;border-bottom:1px solid var(--border);background:var(--cream-3);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;">
+                <div>
+                    <div style="font-family:var(--font-display);font-size:1rem;font-weight:700;letter-spacing:-0.01em;color:var(--ink);margin-bottom:2px;">@currentScenario.Title</div>
+                    <div class="eyebrow">Say It Mode · AI Opponent Active</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <span class="diff-pill @GetDiffClass(currentScenario.DifficultyBadge)">@currentScenario.DifficultyBadge</span>
+                    <button class="btn-ghost" style="font-size:0.65rem;padding:8px 14px;" @onclick="EndSession" disabled="@isProcessing">End + Score</button>
+                </div>
+            </div>
+
+            <!-- Messages -->
+            <div id="chatBox" style="flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:18px;background:var(--cream);">
+
+                @if (!messages.Any())
+                {
+                    <div style="text-align:center;margin:auto;opacity:0.5;">
+                        <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;color:var(--ink);margin-bottom:6px;">Make your opening move.</div>
+                        <div style="font-size:12.5px;color:var(--ink-2);">Type your first response to begin the simulation.</div>
+                    </div>
+                }
+
+                @foreach (var msg in messages)
+                {
+                    <div class="bubble-wrap @(msg.IsUser ? "user-wrap" : "")">
+                        <div class="bubble-avatar @(msg.IsUser ? "avatar-user" : "avatar-ai")">
+                            @(msg.IsUser ? "Y" : "A")
+                        </div>
+                        <div>
+                            <div class="bubble-name @(msg.IsUser ? "bubble-name-user" : "bubble-name-ai")">
+                                @(msg.IsUser ? "You" : "Opponent")
+                            </div>
+                            <div class="bubble @(msg.IsUser ? "bubble-user" : "bubble-ai")">@msg.Text</div>
+                        </div>
+                    </div>
+                }
+
+                @if (isProcessing && messages.Any())
+                {
+                    <div class="bubble-wrap">
+                        <div class="bubble-avatar avatar-ai">A</div>
+                        <div>
+                            <div class="bubble-name bubble-name-ai">Opponent</div>
+                            <div class="bubble bubble-ai" style="padding:0;">
+                                <div class="typing-dots">
+                                    <span></span><span></span><span></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <!-- Input area -->
+            <div style="padding:16px 20px;border-top:1px solid var(--border);background:var(--cream-3);flex-shrink:0;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                    <div style="display:flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:0.6rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);">
+                        <span style="width:7px;height:7px;border-radius:50%;background:var(--ochre);"></span>
+                        Think before you type
+                    </div>
+                </div>
+                <textarea class="arena-textarea" rows="3"
+                    placeholder="Type your next move here..."
+                    @bind="userInput"
+                    @bind:event="oninput"
+                    @onkeydown="HandleKeyDown"
+                    disabled="@isProcessing"
+                    style="margin-bottom:10px;"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <div style="font-size:11px;color:var(--ink-3);font-family:var(--font-mono);">Ctrl + Enter to send</div>
+                    <button class="btn-coral" style="font-size:0.7rem;" @onclick="SendMessage" disabled="@(string.IsNullOrWhiteSpace(userInput) || isProcessing)">
+                        Send Message →
+                    </button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- RIGHT PANEL — Live scores -->
+        <div style="width:190px;min-width:190px;background:var(--cream-2);border-left:1px solid var(--border);display:flex;flex-direction:column;padding:20px 16px;gap:20px;overflow-y:auto;flex-shrink:0;">
+
+            <div class="eyebrow eyebrow-coral">Vibe Check</div>
+
+            <div>
+                <div style="font-family:var(--font-display);font-size:2rem;font-weight:800;letter-spacing:-0.04em;color:var(--coral);line-height:1;">—</div>
+                <div class="eyebrow" style="margin:3px 0 6px;">Composure</div>
+                <div class="stat-bar-wrap"><div class="stat-bar stat-bar-coral" style="width:0%;"></div></div>
+            </div>
+
+            <div>
+                <div style="font-family:var(--font-display);font-size:2rem;font-weight:800;letter-spacing:-0.04em;color:var(--ochre);line-height:1;">—</div>
+                <div class="eyebrow" style="margin:3px 0 6px;">Clarity</div>
+                <div class="stat-bar-wrap"><div class="stat-bar stat-bar-ochre" style="width:0%;"></div></div>
+                <p style="font-size:11px;color:var(--ink-2);line-height:1.55;margin-top:8px;">Scores update after your session ends.</p>
+            </div>
+
+            <div>
+                <div style="font-family:var(--font-display);font-size:2rem;font-weight:800;letter-spacing:-0.04em;color:var(--pink);line-height:1;">—</div>
+                <div class="eyebrow" style="margin:3px 0 6px;">Confidence</div>
+                <div class="stat-bar-wrap"><div class="stat-bar stat-bar-pink" style="width:0%;"></div></div>
+            </div>
+
+            <hr class="ruled" style="margin:4px 0;" />
+
+            <div>
+                <div class="eyebrow" style="margin-bottom:8px;">Tips</div>
+                @foreach (var tip in liveTips)
+                {
+                    <div style="font-size:11.5px;color:var(--ink-2);line-height:1.6;padding:6px 0;border-bottom:1px solid var(--border);">@tip</div>
+                }
+            </div>
+
+        </div>
+
+    </div>
+}
+
+@code {
+    [Parameter] public int ScenarioId { get; set; }
+
+    private Scenario? currentScenario;
+    private string userInput = "";
+    private bool isProcessing = false;
+    private List<ChatMessage> messages = new();
+    private int turnCount = 0;
+    private int stressLevel = 20;
+    private string stressLabel = "Calm";
+
+    private List<(string goal, bool done)> goals = new()
+    {
+        ("Stay calm under pressure", false),
+        ("Make your position clear", false),
+        ("Pivot toward a solution", false),
+    };
+
+    private List<string> liveTips = new()
+    {
+        "Lead with your point, not your feelings.",
+        "Don't apologize before you've said anything.",
+        "Silence is an answer — use it.",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var ctx = await DbFactory.CreateDbContextAsync();
+        currentScenario = await ctx.Scenarios.FirstOrDefaultAsync(s => s.Id == ScenarioId);
+        if (currentScenario == null) NavigationManager.NavigateTo("/dashboard");
+    }
+
+    private async Task SendMessage()
+    {
+        if (string.IsNullOrWhiteSpace(userInput) || currentScenario == null) return;
+        var input = userInput;
+        messages.Add(new ChatMessage { Text = input, IsUser = true });
+        userInput = "";
+        isProcessing = true;
+        turnCount++;
+        stressLevel = Math.Min(95, 20 + turnCount * 10);
+        stressLabel = stressLevel > 70 ? "High" : stressLevel > 45 ? "Elevated" : "Calm";
+        StateHasChanged();
+        try
+        {
+            var history = "Previous conversation:\n";
+            foreach (var m in messages.TakeLast(6))
+                history += $"{(m.IsUser ? "User" : "Opponent")}: {m.Text}\n";
+            history += $"\nUser's latest: {input}";
+            var response = await GeminiService.GetSparringResponseAsync(currentScenario.SystemPrompt, history);
+            messages.Add(new ChatMessage { Text = response, IsUser = false });
+        }
+        catch (Exception ex)
+        {
+            messages.Add(new ChatMessage { Text = "Connection error: " + ex.Message, IsUser = false });
+        }
+        finally
+        {
+            isProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && e.CtrlKey && !isProcessing)
+            await SendMessage();
+    }
+
+    private async Task EndSession()
+    {
+        if (currentScenario == null) return;
+        isProcessing = true;
+        StateHasChanged();
+        try
+        {
+            var transcript = "Transcript:\n";
+            foreach (var m in messages) transcript += $"{(m.IsUser ? "User" : "Opponent")}: {m.Text}\n";
+            var evaluation = await GeminiService.EvaluateSessionAsync(transcript);
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var username = authState.User.Identity?.Name;
+            if (username != null)
+            {
+                using var ctx = await DbFactory.CreateDbContextAsync();
+                var user = await ctx.Users.FirstOrDefaultAsync(u => u.Username == username);
+                if (user != null)
+                {
+                    var record = new SessionHistory
+                    {
+                        UserId = user.Id,
+                        ScenarioId = currentScenario.Id,
+                        ClarityScore = evaluation.ClarityScore,
+                        ConfidenceScore = evaluation.ConfidenceScore,
+                        EmotionalControlScore = evaluation.EmotionalControlScore,
+                        ConversationLog = System.Text.Json.JsonSerializer.Serialize(new { Chat = messages, AIFeedback = evaluation.Feedback }),
+                        DatePlayed = DateTime.UtcNow
+                    };
+                    var today = DateTime.UtcNow.Date;
+                    var daysDiff = (today - user.LastSessionDate.Date).Days;
+                    if (daysDiff == 1) user.CurrentStreak++;
+                    else if (daysDiff > 1) user.CurrentStreak = 1;
+                    user.LastSessionDate = DateTime.UtcNow;
+                    ctx.SessionHistories.Add(record);
+                    await ctx.SaveChangesAsync();
+                    var allSessions = await ctx.SessionHistories.Where(s => s.UserId == user.Id).ToListAsync();
+                    if (allSessions.Count >= 3)
+                    {
+                        var ac = allSessions.Average(s => s.ClarityScore);
+                        var af = allSessions.Average(s => s.ConfidenceScore);
+                        var am = allSessions.Average(s => s.EmotionalControlScore);
+                        int archetypeId = 5;
+                        if (ac >= 85 && af >= 85 && am >= 85) archetypeId = 1;
+                        else if (am >= 80 && ac >= 80) archetypeId = 2;
+                        else if (af >= 80 && am < 60) archetypeId = 3;
+                        else if (ac >= 80 && af < 60) archetypeId = 4;
+                        if (user.CurrentArchetypeId != archetypeId) { user.CurrentArchetypeId = archetypeId; await ctx.SaveChangesAsync(); }
+                    }
+                    NavigationManager.NavigateTo($"/evaluation/{record.Id}");
+                    return;
+                }
+            }
+            NavigationManager.NavigateTo("/dashboard");
+        }
+        catch (Exception ex)
+        {
+            messages.Add(new ChatMessage { Text = "Error: " + ex.Message, IsUser = false });
+            isProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private string GetDiffClass(string diff) => diff switch
+    {
+        "EASY"   => "diff-easy",
+        "MEDIUM" => "diff-medium",
+        "HARD"   => "diff-hard",
+        _        => "diff-custom"
+    };
+
+    private class ChatMessage { public string Text { get; set; } = ""; public bool IsUser { get; set; } }
+}

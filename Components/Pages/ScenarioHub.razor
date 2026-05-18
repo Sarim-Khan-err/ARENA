@@ -1,0 +1,129 @@
+@page "/scenarios"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Arena.Data
+@using Arena.Data.Models
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@attribute [Authorize]
+
+<PageTitle>Scenarios — Arena</PageTitle>
+
+<div class="page-pad" style="max-width:1000px;margin:0 auto;width:100%;">
+
+    <!-- Header -->
+    <div class="page-header">
+        <div class="page-title-block">
+            <div class="eyebrow eyebrow-coral">Say It Mode</div>
+            <h2 style="margin:0;">Scenario Hub</h2>
+            <p style="margin:4px 0 0;font-size:13.5px;color:var(--ink-2);">Select a scenario and begin your simulation.</p>
+        </div>
+        <a href="/create-scenario" class="btn-coral">+ Create Custom</a>
+    </div>
+
+    <!-- Filters -->
+    <div class="filter-bar">
+        <button class="filter-btn @(selectedDifficulty == "ALL" ? "active-all" : "")" @onclick="@(() => FilterBy("ALL"))">All Scenarios</button>
+        <button class="filter-btn @(selectedDifficulty == "EASY" ? "active-easy" : "")" @onclick="@(() => FilterBy("EASY"))">Easy</button>
+        <button class="filter-btn @(selectedDifficulty == "MEDIUM" ? "active-medium" : "")" @onclick="@(() => FilterBy("MEDIUM"))">Medium</button>
+        <button class="filter-btn @(selectedDifficulty == "HARD" ? "active-hard" : "")" @onclick="@(() => FilterBy("HARD"))">Hard</button>
+        <button class="filter-btn @(selectedDifficulty == "CUSTOM" ? "active-custom" : "")" @onclick="@(() => FilterBy("CUSTOM"))">My Custom</button>
+    </div>
+
+    @if (isLoading)
+    {
+        <div style="display:flex;align-items:center;gap:10px;margin-top:60px;justify-content:center;color:var(--ink-3);">
+            <span class="arena-spinner"></span>
+            <span style="font-family:var(--font-mono);font-size:0.72rem;letter-spacing:0.1em;text-transform:uppercase;">Loading scenarios...</span>
+        </div>
+    }
+    else if (!filteredScenarios.Any())
+    {
+        <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:48px;text-align:center;margin-top:12px;">
+            <div style="font-family:var(--font-display);font-size:1.3rem;font-weight:700;color:var(--ink);margin-bottom:8px;">No scenarios here.</div>
+            <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:20px;">Try a different filter or create your own.</p>
+            <a href="/create-scenario" class="btn-coral">Create Custom Scenario</a>
+        </div>
+    }
+    else
+    {
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;">
+            @foreach (var scenario in filteredScenarios)
+            {
+                <div class="card" style="display:flex;flex-direction:column;transition:border-color 0.15s,transform 0.15s;cursor:default;"
+                    onmouseover="this.style.borderColor='var(--coral)';this.style.transform='translateY(-2px)'"
+                    onmouseout="this.style.borderColor='var(--border)';this.style.transform='translateY(0)'">
+
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;">
+                        <span class="diff-pill @GetDiffClass(scenario.DifficultyBadge)">@scenario.DifficultyBadge</span>
+                        @if (scenario.IsCustom)
+                        {
+                            <span style="font-family:var(--font-mono);font-size:0.58rem;font-weight:500;letter-spacing:0.14em;text-transform:uppercase;color:var(--ink-3);">Custom</span>
+                        }
+                    </div>
+
+                    <h5 style="font-family:var(--font-display);font-size:1rem;font-weight:700;letter-spacing:-0.01em;color:var(--ink);margin:0 0 8px;line-height:1.25;">
+                        @scenario.Title
+                    </h5>
+                    <p style="font-size:12.5px;color:var(--ink-2);line-height:1.65;flex:1;margin:0 0 18px;">
+                        @scenario.Description
+                    </p>
+
+                    <a href="/say-it/@scenario.Id" class="btn-ghost" style="align-self:flex-start;font-size:0.68rem;">
+                        Start Simulation →
+                    </a>
+                </div>
+            }
+        </div>
+    }
+
+</div>
+
+@code {
+    private List<Scenario> allScenarios = new();
+    private List<Scenario> filteredScenarios = new();
+    private string selectedDifficulty = "ALL";
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var username = authState.User.Identity?.Name;
+        if (username != null)
+        {
+            using var ctx = await DbFactory.CreateDbContextAsync();
+            var user = await ctx.Users.FirstOrDefaultAsync(u => u.Username == username);
+            if (user != null)
+            {
+                allScenarios = await ctx.Scenarios
+                    .Where(s => s.TargetProfession == null
+                             || (user.Profession != null && s.TargetProfession.Contains(user.Profession))
+                             || s.CreatedByUserId == user.Id)
+                    .ToListAsync();
+                filteredScenarios = allScenarios;
+            }
+        }
+        isLoading = false;
+    }
+
+    private void FilterBy(string difficulty)
+    {
+        selectedDifficulty = difficulty;
+        filteredScenarios = difficulty switch
+        {
+            "ALL"    => allScenarios,
+            "CUSTOM" => allScenarios.Where(s => s.IsCustom).ToList(),
+            _        => allScenarios.Where(s => s.DifficultyBadge == difficulty && !s.IsCustom).ToList()
+        };
+    }
+
+    private string GetDiffClass(string diff) => diff switch
+    {
+        "EASY"   => "diff-easy",
+        "MEDIUM" => "diff-medium",
+        "HARD"   => "diff-hard",
+        _        => "diff-custom"
+    };
+}

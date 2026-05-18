@@ -1,0 +1,11 @@
+@page "/index"
+@rendermode InteractiveServer
+@* This file is intentionally redirected. The landing page is now Home.razor at route "/". *@
+@inject NavigationManager NavigationManager
+
+@code {
+    protected override void OnInitialized()
+    {
+        NavigationManager.NavigateTo("/");
+    }
+}

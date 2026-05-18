@@ -1,0 +1,137 @@
+@page "/dashboard"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Arena.Data
+@using Arena.Data.Models
+@inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@attribute [Authorize]
+
+<PageTitle>Dashboard — Arena</PageTitle>
+
+<div class="page-pad" style="max-width:960px;margin:0 auto;width:100%;">
+
+    @if (currentUser == null)
+    {
+        <div style="display:flex;align-items:center;gap:10px;margin-top:60px;justify-content:center;color:var(--ink-3);">
+            <span class="arena-spinner"></span>
+            <span style="font-family:var(--font-mono);font-size:0.72rem;letter-spacing:0.1em;text-transform:uppercase;">Loading...</span>
+        </div>
+    }
+    else
+    {
+        <!-- TOP ROW -->
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:36px;flex-wrap:wrap;gap:16px;">
+            <div>
+                <div class="eyebrow" style="margin-bottom:8px;">Training Command</div>
+                <h2 style="font-family:var(--font-display);font-size:clamp(1.6rem,4vw,2.4rem);font-weight:800;letter-spacing:-0.04em;color:var(--ink);line-height:1;margin:0 0 6px;">
+                    Good @GetTimeOfDay(),<br>
+                    <span style="color:var(--coral);">@currentUser.FullName.Split(' ')[0].</span>
+                </h2>
+                <div class="eyebrow" style="color:var(--ink-3);">@DateTime.Now.ToString("dddd, MMMM d") · Ready to train?</div>
+            </div>
+            <button class="btn-coral" style="align-self:flex-start;" @onclick="@(() => NavigationManager.NavigateTo("/scenarios"))">
+                Start a Scenario →
+            </button>
+        </div>
+
+        <!-- HERO CARD — SAY IT MODE -->
+        <div class="card-coral" style="margin-bottom:14px;cursor:pointer;" @onclick="@(() => NavigationManager.NavigateTo("/scenarios"))">
+            <div class="eyebrow" style="color:rgba(255,255,255,0.6);margin-bottom:10px;">Core Training · Say It Mode</div>
+            <h3 style="font-family:var(--font-display);font-size:clamp(1.4rem,3.5vw,2rem);font-weight:800;letter-spacing:-0.03em;color:white;margin-bottom:10px;line-height:1.1;">
+                Face the conversation<br>you've been avoiding.
+            </h3>
+            <p style="font-size:13.5px;color:rgba(255,255,255,0.75);line-height:1.65;max-width:400px;margin-bottom:22px;">
+                24 real-world scenarios. Live AI opponent. Scored on clarity, composure, and impact — every single turn.
+            </p>
+            <div style="display:inline-flex;align-items:center;gap:8px;padding:11px 24px;background:white;color:var(--coral);font-family:var(--font-mono);font-size:0.72rem;font-weight:500;letter-spacing:0.1em;text-transform:uppercase;border-radius:var(--r-xs);">
+                Enter Hub →
+            </div>
+            <div style="font-family:var(--font-display);font-size:clamp(70px,16vw,140px);font-weight:800;color:rgba(255,255,255,0.08);position:absolute;right:-8px;bottom:-16px;line-height:1;letter-spacing:-0.05em;pointer-events:none;user-select:none;">SPEAK</div>
+        </div>
+
+        <!-- SUB CARDS -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:28px;">
+            <div class="card card-hover" style="border-left:3px solid var(--ochre);cursor:pointer;" @onclick="@(() => NavigationManager.NavigateTo("/decide"))">
+                <div class="eyebrow eyebrow-coral" style="color:var(--ochre);margin-bottom:8px;">Rapid Fire · Decide Mode</div>
+                <h4 style="font-family:var(--font-display);font-weight:700;letter-spacing:-0.02em;margin:0 0 6px;">10-Second Crisis</h4>
+                <p style="font-size:13px;color:var(--ink-2);line-height:1.6;margin:0;">Limited info. Maximum pressure. Build instincts that hold under fire.</p>
+            </div>
+            <div class="card card-hover" style="border-left:3px solid var(--pink);cursor:pointer;" @onclick="@(() => NavigationManager.NavigateTo("/pressure"))">
+                <div class="eyebrow" style="color:var(--pink);margin-bottom:8px;">Multiplayer Live</div>
+                <h4 style="font-family:var(--font-display);font-weight:700;letter-spacing:-0.02em;margin:0 0 6px;">Pressure Room</h4>
+                <p style="font-size:13px;color:var(--ink-2);line-height:1.6;margin:0;">Invite your team. Simulate a crisis together. See who rises.</p>
+            </div>
+        </div>
+
+        <!-- STATS -->
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+            <div class="eyebrow">Lifetime Performance</div>
+            <button class="btn-ghost" style="font-size:0.62rem;padding:6px 12px;" @onclick="@(() => NavigationManager.NavigateTo("/history"))">
+                All Evaluations →
+            </button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;">
+            <div class="card" style="border-top:3px solid var(--coral);">
+                <div style="font-family:var(--font-display);font-size:2.8rem;font-weight:800;letter-spacing:-0.05em;color:var(--coral);line-height:1;margin-bottom:4px;">
+                    @avgClarity<span style="font-size:1.2rem;">%</span>
+                </div>
+                <div class="eyebrow">Clarity</div>
+                <div class="stat-bar-wrap" style="margin-top:10px;"><div class="stat-bar stat-bar-coral" style="width:@(avgClarity)%;"></div></div>
+            </div>
+            <div class="card" style="border-top:3px solid var(--ochre);">
+                <div style="font-family:var(--font-display);font-size:2.8rem;font-weight:800;letter-spacing:-0.05em;color:var(--ochre);line-height:1;margin-bottom:4px;">
+                    @avgConfidence<span style="font-size:1.2rem;">%</span>
+                </div>
+                <div class="eyebrow">Confidence</div>
+                <div class="stat-bar-wrap" style="margin-top:10px;"><div class="stat-bar stat-bar-ochre" style="width:@(avgConfidence)%;"></div></div>
+            </div>
+            <div class="card" style="border-top:3px solid var(--pink);">
+                <div style="font-family:var(--font-display);font-size:2.8rem;font-weight:800;letter-spacing:-0.05em;color:var(--pink);line-height:1;margin-bottom:4px;">
+                    @avgControl<span style="font-size:1.2rem;">%</span>
+                </div>
+                <div class="eyebrow">Composure</div>
+                <div class="stat-bar-wrap" style="margin-top:10px;"><div class="stat-bar stat-bar-pink" style="width:@(avgControl)%;"></div></div>
+            </div>
+        </div>
+    }
+
+</div>
+
+@code {
+    private User? currentUser;
+    private int avgClarity = 0, avgConfidence = 0, avgControl = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var username = authState.User.Identity?.Name;
+        if (string.IsNullOrEmpty(username))
+        {
+            NavigationManager.NavigateTo("/login");
+            return;
+        }
+        using var ctx = await DbFactory.CreateDbContextAsync();
+        currentUser = await ctx.Users
+            .Include(u => u.Sessions)
+            .Include(u => u.CurrentArchetype)
+            .FirstOrDefaultAsync(u => u.Username == username);
+        if (currentUser?.Sessions?.Any() == true)
+        {
+            avgClarity    = (int)currentUser.Sessions.Average(s => s.ClarityScore);
+            avgConfidence = (int)currentUser.Sessions.Average(s => s.ConfidenceScore);
+            avgControl    = (int)currentUser.Sessions.Average(s => s.EmotionalControlScore);
+        }
+    }
+
+    private string GetTimeOfDay()
+    {
+        var h = DateTime.Now.Hour;
+        if (h < 12) return "morning";
+        if (h < 17) return "afternoon";
+        return "evening";
+    }
+}

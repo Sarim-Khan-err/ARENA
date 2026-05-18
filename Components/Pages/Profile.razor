@@ -1,0 +1,146 @@
+@page "/profile"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Arena.Data
+@using Arena.Data.Models
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@attribute [Authorize]
+
+<PageTitle>My Profile — Arena</PageTitle>
+
+<div class="page-pad" style="max-width:860px;margin:0 auto;width:100%;">
+
+    @if (currentUser == null)
+    {
+        <div style="display:flex;align-items:center;gap:10px;margin-top:60px;justify-content:center;color:var(--ink-3);">
+            <span class="arena-spinner"></span>
+            <span style="font-family:var(--font-mono);font-size:0.72rem;letter-spacing:0.1em;text-transform:uppercase;">Loading...</span>
+        </div>
+    }
+    else
+    {
+        <!-- Identity hero -->
+        <div style="background:var(--ink);border-radius:var(--r-sm);padding:28px;margin-bottom:16px;display:flex;align-items:center;gap:20px;flex-wrap:wrap;position:relative;overflow:hidden;">
+
+            <!-- Avatar -->
+            <div style="width:68px;height:68px;border-radius:50%;background:var(--coral);display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:1.8rem;font-weight:800;color:white;flex-shrink:0;">
+                @currentUser.FullName[0].ToString().ToUpper()
+            </div>
+
+            <div style="flex:1;min-width:200px;">
+                <div style="font-family:var(--font-display);font-size:1.6rem;font-weight:800;letter-spacing:-0.03em;color:white;margin-bottom:4px;">@currentUser.FullName</div>
+                <div style="font-family:var(--font-mono);font-size:0.62rem;font-weight:500;letter-spacing:0.14em;text-transform:uppercase;color:rgba(255,255,255,0.4);">@currentUser.Profession · Age @currentUser.Age</div>
+            </div>
+
+            <div style="text-align:right;">
+                <div style="font-family:var(--font-mono);font-size:0.58rem;font-weight:500;letter-spacing:0.18em;text-transform:uppercase;color:rgba(255,255,255,0.35);margin-bottom:4px;">Current Archetype</div>
+                <div style="font-family:var(--font-display);font-size:1.4rem;font-weight:800;color:var(--coral);letter-spacing:-0.02em;">@(currentUser.CurrentArchetype?.Name ?? "Unranked")</div>
+            </div>
+
+            <div style="padding-left:20px;border-left:1px solid rgba(255,255,255,0.1);text-align:center;">
+                <div style="font-family:var(--font-mono);font-size:0.58rem;font-weight:500;letter-spacing:0.18em;text-transform:uppercase;color:rgba(255,255,255,0.35);margin-bottom:4px;">Streak</div>
+                <div style="font-family:var(--font-display);font-size:2.2rem;font-weight:800;letter-spacing:-0.04em;color:var(--ochre);line-height:1;">@currentUser.CurrentStreak</div>
+                <div style="font-family:var(--font-mono);font-size:0.55rem;text-transform:uppercase;letter-spacing:0.12em;color:rgba(255,255,255,0.3);">days</div>
+            </div>
+
+            <!-- BG word -->
+            <div style="font-family:var(--font-display);font-size:120px;font-weight:800;color:rgba(255,255,255,0.04);position:absolute;right:-10px;bottom:-16px;line-height:1;letter-spacing:-0.06em;pointer-events:none;">YOU</div>
+        </div>
+
+        <!-- Performance metrics -->
+        <div style="font-family:var(--font-mono);font-size:0.62rem;font-weight:500;letter-spacing:0.2em;text-transform:uppercase;color:var(--ink-3);margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--border);">Lifetime Performance</div>
+
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:24px;">
+            <div class="card" style="border-top:3px solid var(--coral);">
+                <div style="font-family:var(--font-display);font-size:3rem;font-weight:800;letter-spacing:-0.05em;color:var(--coral);line-height:1;margin-bottom:4px;">@avgClarity<span style="font-size:1.2rem;">%</span></div>
+                <div class="eyebrow">Clarity</div>
+                <div class="stat-bar-wrap" style="margin-top:10px;"><div class="stat-bar stat-bar-coral" style="width:@avgClarity%;"></div></div>
+            </div>
+            <div class="card" style="border-top:3px solid var(--ochre);">
+                <div style="font-family:var(--font-display);font-size:3rem;font-weight:800;letter-spacing:-0.05em;color:var(--ochre);line-height:1;margin-bottom:4px;">@avgConfidence<span style="font-size:1.2rem;">%</span></div>
+                <div class="eyebrow">Confidence</div>
+                <div class="stat-bar-wrap" style="margin-top:10px;"><div class="stat-bar stat-bar-ochre" style="width:@avgConfidence%;"></div></div>
+            </div>
+            <div class="card" style="border-top:3px solid var(--pink);">
+                <div style="font-family:var(--font-display);font-size:3rem;font-weight:800;letter-spacing:-0.05em;color:var(--pink);line-height:1;margin-bottom:4px;">@avgControl<span style="font-size:1.2rem;">%</span></div>
+                <div class="eyebrow">Composure</div>
+                <div class="stat-bar-wrap" style="margin-top:10px;"><div class="stat-bar stat-bar-pink" style="width:@avgControl%;"></div></div>
+            </div>
+        </div>
+
+        <!-- Recent sessions -->
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--border);">
+            <div style="font-family:var(--font-mono);font-size:0.62rem;font-weight:500;letter-spacing:0.2em;text-transform:uppercase;color:var(--ink-3);">Recent Sessions</div>
+            <a href="/history" style="font-family:var(--font-mono);font-size:0.6rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--coral);">View all →</a>
+        </div>
+
+        @if (!recentSessions.Any())
+        {
+            <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:32px;text-align:center;">
+                <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:16px;">No sessions recorded yet. Start training now.</p>
+                <a href="/scenarios" class="btn-coral">Go to Hub →</a>
+            </div>
+        }
+        else
+        {
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                @foreach (var session in recentSessions)
+                {
+                    <a href="/evaluation/@session.Id" style="text-decoration:none;">
+                        <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;transition:border-color 0.15s,transform 0.15s;"
+                            onmouseover="this.style.borderColor='var(--coral)';this.style.transform='translateX(2px)'"
+                            onmouseout="this.style.borderColor='var(--border)';this.style.transform='translateX(0)'">
+                            <div>
+                                <div style="font-family:var(--font-display);font-size:0.92rem;font-weight:700;color:var(--ink);margin-bottom:2px;">@session.Scenario?.Title</div>
+                                <div style="font-family:var(--font-mono);font-size:0.58rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);">@session.DatePlayed.ToString("MMM dd, yyyy")</div>
+                            </div>
+                            <div style="display:flex;gap:20px;flex-shrink:0;">
+                                <div style="text-align:center;"><div style="font-family:var(--font-display);font-size:1.2rem;font-weight:800;color:var(--coral);">@session.ClarityScore%</div><div style="font-family:var(--font-mono);font-size:0.52rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--ink-3);">Clarity</div></div>
+                                <div style="text-align:center;"><div style="font-family:var(--font-display);font-size:1.2rem;font-weight:800;color:var(--ochre);">@session.ConfidenceScore%</div><div style="font-family:var(--font-mono);font-size:0.52rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--ink-3);">Confidence</div></div>
+                                <div style="text-align:center;"><div style="font-family:var(--font-display);font-size:1.2rem;font-weight:800;color:var(--pink);">@session.EmotionalControlScore%</div><div style="font-family:var(--font-mono);font-size:0.52rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--ink-3);">Composure</div></div>
+                            </div>
+                        </div>
+                    </a>
+                }
+            </div>
+        }
+    }
+
+</div>
+
+@code {
+    private User? currentUser;
+    private List<SessionHistory> recentSessions = new();
+    private int avgClarity = 0, avgConfidence = 0, avgControl = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var username = authState.User.Identity?.Name;
+        if (username != null)
+        {
+            using var ctx = await DbFactory.CreateDbContextAsync();
+            currentUser = await ctx.Users
+                .Include(u => u.CurrentArchetype)
+                .FirstOrDefaultAsync(u => u.Username == username);
+            if (currentUser != null)
+            {
+                recentSessions = await ctx.SessionHistories
+                    .Include(s => s.Scenario)
+                    .Where(s => s.UserId == currentUser.Id)
+                    .OrderByDescending(s => s.DatePlayed)
+                    .Take(5)
+                    .ToListAsync();
+                if (recentSessions.Any())
+                {
+                    var all = await ctx.SessionHistories.Where(s => s.UserId == currentUser.Id).ToListAsync();
+                    avgClarity    = (int)all.Average(s => s.ClarityScore);
+                    avgConfidence = (int)all.Average(s => s.ConfidenceScore);
+                    avgControl    = (int)all.Average(s => s.EmotionalControlScore);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,110 @@
+@page "/create-scenario"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Arena.Data
+@using Arena.Data.Models
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@attribute [Authorize]
+
+<PageTitle>Create Scenario — Arena</PageTitle>
+
+<div class="page-pad" style="max-width:640px;margin:0 auto;width:100%;">
+
+    <div class="page-header" style="margin-bottom:28px;">
+        <div class="page-title-block">
+            <div class="eyebrow eyebrow-coral">Custom Scenario</div>
+            <h2 style="margin:0;">Build Your Own</h2>
+            <p style="margin:4px 0 0;font-size:13.5px;color:var(--ink-2);">Design any conversation you're dreading. We'll build the opponent.</p>
+        </div>
+    </div>
+
+    <div class="card" style="padding:28px;">
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert-error" style="margin-bottom:20px;">@errorMessage</div>
+        }
+
+        <div style="display:grid;gap:18px;">
+
+            <div>
+                <label class="field-label">Scenario Title</label>
+                <input type="text" class="arena-input form-control" @bind="newScenario.Title" placeholder="e.g. Pitching to Investors" style="width:100%;" />
+            </div>
+
+            <div>
+                <label class="field-label">Description <span style="color:var(--ink-3);font-weight:400;">(shown to you before the session)</span></label>
+                <textarea class="arena-textarea" @bind="newScenario.Description" rows="3" placeholder="You have 5 minutes to convince a skeptical VC to invest in your startup..."></textarea>
+            </div>
+
+            <div>
+                <label class="field-label">Difficulty Level</label>
+                <select class="arena-input form-select" @bind="newScenario.DifficultyBadge" style="width:100%;">
+                    <option value="EASY">Easy</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="HARD">Hard</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="field-label">
+                    AI Prompt
+                    <span style="color:var(--ink-3);font-weight:400;"> — secret instructions for the AI opponent</span>
+                </label>
+                <textarea class="arena-textarea" @bind="newScenario.SystemPrompt" rows="5"
+                    placeholder="You are a ruthless venture capitalist. Push back hard on the user's business model, question their market size, and challenge their team's credentials. Do not relent until they prove their case with numbers..."></textarea>
+                <p style="font-size:11.5px;color:var(--ink-3);margin-top:6px;line-height:1.55;">Be specific. The more detailed your instructions, the more realistic the opponent.</p>
+            </div>
+
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:24px;">
+            <button class="btn-coral" style="flex:1;justify-content:center;padding:14px;" @onclick="SaveScenario" disabled="@isProcessing">
+                @if (isProcessing)
+                {
+                    <span class="arena-spinner" style="width:15px;height:15px;border-top-color:white;border-color:rgba(255,255,255,0.3);"></span>
+                    <span>Creating...</span>
+                }
+                else
+                {
+                    <span>Save &amp; Start Session →</span>
+                }
+            </button>
+            <a href="/scenarios" class="btn-ghost">Cancel</a>
+        </div>
+
+    </div>
+
+</div>
+
+@code {
+    private Scenario newScenario = new Scenario { DifficultyBadge = "MEDIUM" };
+    private string errorMessage = "";
+    private bool isProcessing = false;
+
+    private async Task SaveScenario()
+    {
+        if (string.IsNullOrWhiteSpace(newScenario.Title) || string.IsNullOrWhiteSpace(newScenario.SystemPrompt))
+        {
+            errorMessage = "Title and AI Prompt are required.";
+            return;
+        }
+        isProcessing = true;
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var username = authState.User.Identity?.Name;
+        using var ctx = await DbFactory.CreateDbContextAsync();
+        var user = await ctx.Users.FirstOrDefaultAsync(u => u.Username == username);
+        if (user != null)
+        {
+            newScenario.IsCustom = true;
+            newScenario.CreatedByUserId = user.Id;
+            ctx.Scenarios.Add(newScenario);
+            await ctx.SaveChangesAsync();
+            NavigationManager.NavigateTo($"/say-it/{newScenario.Id}");
+        }
+        isProcessing = false;
+    }
+}

@@ -1,0 +1,333 @@
+@page "/pressure"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
+@using Microsoft.EntityFrameworkCore
+@using Arena.Data
+@using Arena.RealTime
+@using Arena.Services
+@inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthStateProvider
+@inject RoomManager RoomManager
+@inject IGeminiService GeminiService
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@implements IAsyncDisposable
+@attribute [Authorize]
+
+<PageTitle>Pressure Room — Arena</PageTitle>
+
+@if (isAuthenticating)
+{
+    <div style="display:flex;align-items:center;justify-content:center;height:80vh;gap:10px;color:var(--ink-3);">
+        <span class="arena-spinner"></span>
+        <span style="font-family:var(--font-mono);font-size:0.72rem;letter-spacing:0.1em;text-transform:uppercase;">Connecting...</span>
+    </div>
+}
+else
+{
+    <div class="page-pad" style="max-width:860px;margin:0 auto;width:100%;">
+
+        @if (currentRoom == null)
+        {
+            <div style="margin-bottom:36px;">
+                <div class="eyebrow" style="margin-bottom:8px;">Multiplayer Live</div>
+                <h2 style="font-family:var(--font-display);font-size:clamp(1.8rem,4vw,2.6rem);font-weight:800;letter-spacing:-0.04em;line-height:1;margin:0 0 10px;">
+                    The <span style="color:var(--coral);">Pressure</span> Room.
+                </h2>
+                <p style="font-size:14px;color:var(--ink-2);line-height:1.7;max-width:480px;margin:0;">
+                    Live multiplayer crisis simulation. Gather your team. Assign roles. See who rises when the clock is running.
+                </p>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                <div class="card" style="border-top:3px solid var(--coral);">
+                    <div class="eyebrow eyebrow-coral" style="margin-bottom:10px;">Host a Session</div>
+                    <h4 style="font-family:var(--font-display);font-weight:700;letter-spacing:-0.02em;margin:0 0 8px;">Create a Room</h4>
+                    <p style="font-size:13px;color:var(--ink-2);line-height:1.65;margin-bottom:20px;">Generate a 4-character room code and share it with your team.</p>
+                    <button class="btn-coral" style="width:100%;justify-content:center;" @onclick="CreateAndJoinRoom" disabled="@isConnecting">
+                        @if (isConnecting) { <span class="arena-spinner" style="width:14px;height:14px;border-top-color:white;border-color:rgba(255,255,255,0.3);"></span> <span>Connecting...</span> }
+                        else { <span>Create Room</span> }
+                    </button>
+                </div>
+
+                <div class="card" style="border-top:3px solid var(--pink);">
+                    <div class="eyebrow" style="color:var(--pink);margin-bottom:10px;">Join a Session</div>
+                    <h4 style="font-family:var(--font-display);font-weight:700;letter-spacing:-0.02em;margin:0 0 8px;">Enter a Room</h4>
+                    <p style="font-size:13px;color:var(--ink-2);line-height:1.65;margin-bottom:14px;">Get the 4-character code from your host.</p>
+                    <input @bind="joinCode" class="arena-input form-control"
+                        placeholder="e.g. XK9P" maxlength="4"
+                        style="text-transform:uppercase;text-align:center;font-family:var(--font-display);font-size:1.4rem;font-weight:800;letter-spacing:0.2em;width:100%;margin-bottom:10px;" />
+                    <button class="btn-ghost" style="width:100%;justify-content:center;"
+                        @onclick="JoinExistingRoom"
+                        disabled="@(string.IsNullOrWhiteSpace(joinCode) || isConnecting)">Join Room</button>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert-error" style="margin-top:14px;">@errorMessage</div>
+            }
+        }
+
+        else if (currentRoom.Phase == "Lobby")
+        {
+            <div style="text-align:center;margin-bottom:32px;">
+                <div class="eyebrow eyebrow-coral" style="margin-bottom:14px;">Room Code — Share with your team</div>
+                <div class="room-code">@currentRoom.RoomCode</div>
+                <div style="font-family:var(--font-mono);font-size:0.65rem;font-weight:500;letter-spacing:0.14em;text-transform:uppercase;color:var(--ink-3);margin-top:14px;">
+                    @currentRoom.Players.Count / 5 players connected
+                </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-bottom:24px;">
+                @foreach (var player in currentRoom.Players)
+                {
+                    <div style="background:var(--cream-3);border:1px solid @(player.IsHost ? "var(--coral)" : "var(--border)");border-radius:var(--r-sm);padding:14px;text-align:center;">
+                        <div style="width:36px;height:36px;border-radius:50%;background:@(player.IsHost ? "var(--coral)" : "var(--cream-card)");border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:14px;font-weight:800;color:@(player.IsHost ? "white" : "var(--ink-2)");margin:0 auto 8px;">@player.Username[0].ToString().ToUpper()</div>
+                        <div style="font-family:var(--font-display);font-size:0.88rem;font-weight:700;color:var(--ink);margin-bottom:2px;">@player.Username</div>
+                        <div style="font-family:var(--font-mono);font-size:0.58rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);">@(player.IsHost ? "Host" : "Player")</div>
+                    </div>
+                }
+            </div>
+
+            @if (amIHost)
+            {
+                <button class="btn-coral" style="width:100%;justify-content:center;padding:16px;font-size:0.8rem;"
+                    @onclick="StartLiveScenario"
+                    disabled="@(currentRoom.Players.Count < 2 || isConnecting)">
+                    @if (isConnecting) { <span class="arena-spinner" style="width:15px;height:15px;border-top-color:white;border-color:rgba(255,255,255,0.3);"></span> <span>Generating AI Scenario...</span> }
+                    else if (currentRoom.Players.Count < 2) { <span>Need at least 2 players to start</span> }
+                    else { <span>Assign Roles &amp; Initiate Crisis</span> }
+                </button>
+            }
+            else
+            {
+                <div class="alert-info">Waiting for the host to initiate the crisis...</div>
+            }
+        }
+
+        else if (currentRoom.Phase == "Active")
+        {
+            var myRole = currentRoom.Players.FirstOrDefault(p => p.Username == username)?.AssignedRole ?? "Observer";
+
+            <div style="background:var(--ink);border-radius:var(--r-sm);padding:20px 24px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+                <div>
+                    <span class="pill-live" style="margin-bottom:8px;display:inline-flex;">Live Crisis</span>
+                    <div style="font-family:var(--font-display);font-size:1.2rem;font-weight:700;letter-spacing:-0.02em;color:white;margin-top:4px;">@currentRoom.ScenarioTitle</div>
+                </div>
+                <div style="text-align:right;">
+                    <div style="font-family:var(--font-mono);font-size:0.58rem;font-weight:500;letter-spacing:0.16em;text-transform:uppercase;color:rgba(255,255,255,0.4);margin-bottom:3px;">Your Role</div>
+                    <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:800;color:var(--coral);">@myRole</div>
+                </div>
+            </div>
+
+            <div class="card" style="border-left:4px solid var(--coral);margin-bottom:14px;">
+                <div class="eyebrow eyebrow-coral" style="margin-bottom:8px;">Crisis Brief</div>
+                <p style="font-size:14px;color:var(--ink-2);line-height:1.75;margin:0;">@currentRoom.ScenarioDescription</p>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:14px;">
+                @foreach (var player in currentRoom.Players)
+                {
+                    <div style="background:var(--cream-3);border:1px solid @(player.Username == username ? "var(--coral)" : "var(--border)");border-radius:var(--r-sm);padding:12px;">
+                        <div style="font-family:var(--font-display);font-size:0.85rem;font-weight:700;color:var(--ink);margin-bottom:2px;">@player.Username@(player.Username == username ? " ← You" : "")</div>
+                        <div style="font-family:var(--font-mono);font-size:0.58rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--coral);">@player.AssignedRole</div>
+                    </div>
+                }
+            </div>
+
+            <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:12px;overflow:hidden;">
+                <div style="padding:11px 16px;border-bottom:1px solid var(--border);font-family:var(--font-mono);font-size:0.6rem;font-weight:500;letter-spacing:0.16em;text-transform:uppercase;color:var(--ink-3);">Team Channel</div>
+                <div style="padding:16px;display:flex;flex-direction:column;gap:12px;min-height:200px;max-height:320px;overflow-y:auto;">
+                    @if (!currentRoom.ChatTranscript.Any())
+                    {
+                        <div style="font-size:13px;color:var(--ink-3);font-style:italic;margin:auto;text-align:center;">The crisis has started. Communicate in character.</div>
+                    }
+                    @foreach (var msg in currentRoom.ChatTranscript)
+                    {
+                        bool isMe = msg.Username == username;
+                        <div style="display:flex;flex-direction:column;align-items:@(isMe ? "flex-end" : "flex-start");">
+                            <div style="font-family:var(--font-mono);font-size:0.58rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);margin-bottom:4px;">
+                                <span style="color:var(--coral);font-weight:600;">@msg.Username</span> · @msg.Role
+                            </div>
+                            <div style="max-width:78%;padding:11px 14px;border-radius:var(--r-sm);font-size:13px;line-height:1.6;background:@(isMe ? "var(--coral)" : "var(--cream-card)");border:1px solid @(isMe ? "transparent" : "var(--border)");color:@(isMe ? "white" : "var(--ink)");">@msg.Text</div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div style="display:flex;gap:10px;margin-bottom:12px;">
+                <input @bind="currentMessage" @bind:event="oninput" @onkeyup="HandleKeyUp"
+                    class="arena-input form-control" placeholder="Respond in character..." style="flex:1;" />
+                <button class="btn-coral" @onclick="SendMessage" disabled="@string.IsNullOrWhiteSpace(currentMessage)">Send</button>
+            </div>
+
+            @if (amIHost)
+            {
+                <div style="text-align:center;padding-top:8px;border-top:1px solid var(--border);">
+                    <button class="btn-ghost" style="color:var(--coral);border-color:var(--coral-dim);font-size:0.68rem;" @onclick="EndSimulation">
+                        Conclude Scenario for Everyone
+                    </button>
+                </div>
+            }
+            else
+            {
+                <div style="text-align:center;font-family:var(--font-mono);font-size:0.62rem;font-weight:500;letter-spacing:0.1em;text-transform:uppercase;color:var(--ink-3);padding-top:8px;">Only the host can conclude.</div>
+            }
+        }
+
+        else if (currentRoom.Phase == "Evaluating")
+        {
+            <div style="text-align:center;padding:64px 0;">
+                <span class="arena-spinner" style="width:32px;height:32px;border-width:3px;margin:0 auto 20px;display:block;"></span>
+                <h3 style="font-family:var(--font-display);font-size:1.5rem;font-weight:800;letter-spacing:-0.03em;color:var(--ink);margin-bottom:8px;">Analyzing the crisis...</h3>
+                <p style="font-size:13.5px;color:var(--ink-2);">The AI is reviewing the full transcript and group dynamics.</p>
+            </div>
+        }
+
+        else if (currentRoom.Phase == "Result")
+        {
+            <div>
+                <div class="eyebrow eyebrow-coral" style="margin-bottom:10px;">After Action Report</div>
+                <h2 style="font-family:var(--font-display);font-size:clamp(1.6rem,3.5vw,2.2rem);font-weight:800;letter-spacing:-0.03em;margin:0 0 20px;">Group Debrief.</h2>
+                <div class="card" style="border-left:4px solid var(--ochre);margin-bottom:20px;">
+                    <div class="eyebrow" style="color:var(--ochre);margin-bottom:12px;">AI Assessment</div>
+                    <div style="font-size:14px;color:var(--ink-2);line-height:1.8;">
+                        @((MarkupString)Markdig.Markdown.ToHtml(evaluationResult ?? "No evaluation available."))
+                    </div>
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                    <a href="/dashboard" class="btn-coral">Back to Dashboard</a>
+                    <button class="btn-ghost" @onclick="ResetRoom">Train Again</button>
+                </div>
+            </div>
+        }
+
+    </div>
+}
+
+@code {
+    private bool isAuthenticating = true;
+    private HubConnection? hubConnection;
+    private PressureRoomState? currentRoom;
+    private string username = string.Empty;
+    private string myProfession = "Unknown";
+    private string joinCode = string.Empty;
+    private string currentMessage = string.Empty;
+    private string errorMessage = string.Empty;
+    private string? evaluationResult;
+    private bool isConnecting;
+
+    private bool amIHost => currentRoom?.Players.FirstOrDefault(p => p.Username == username)?.IsHost ?? false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var loggedInUser = authState.User.Identity?.Name;
+        if (string.IsNullOrEmpty(loggedInUser)) { NavigationManager.NavigateTo("/login", forceLoad: true); return; }
+        username = loggedInUser;
+
+        using var context = await DbFactory.CreateDbContextAsync();
+        var user = await context.Users.FirstOrDefaultAsync(u => u.Username == username);
+        if (user != null) myProfession = user.Profession ?? "Unknown";
+
+        isAuthenticating = false;
+
+        hubConnection = new HubConnectionBuilder()
+            .WithUrl(NavigationManager.BaseUri + "pressureHub")
+            .Build();
+
+        hubConnection.On<PressureRoomState>("RoomUpdated", (updatedRoom) =>
+        {
+            currentRoom = updatedRoom;
+            InvokeAsync(StateHasChanged);
+        });
+        hubConnection.On<RoomMessage>("ReceiveMessage", (message) =>
+        {
+            if (currentRoom != null) { currentRoom.ChatTranscript.Add(message); InvokeAsync(StateHasChanged); }
+        });
+        hubConnection.On<string>("ReceiveEvaluation", (result) =>
+        {
+            evaluationResult = result;
+            if (currentRoom != null) currentRoom.Phase = "Result";
+            InvokeAsync(StateHasChanged);
+        });
+        hubConnection.On<string>("Error", (msg) => { errorMessage = msg; InvokeAsync(StateHasChanged); });
+
+        await hubConnection.StartAsync();
+    }
+
+    private async Task CreateAndJoinRoom()
+    {
+        isConnecting = true; errorMessage = "";
+        try
+        {
+            string newCode = RoomManager.CreateRoom();
+            if (hubConnection is not null)
+                await hubConnection.SendAsync("JoinLobby", newCode, username, myProfession);
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        isConnecting = false;
+    }
+
+    private async Task JoinExistingRoom()
+    {
+        if (string.IsNullOrWhiteSpace(joinCode)) return;
+        isConnecting = true; errorMessage = "";
+        try
+        {
+            if (hubConnection is not null)
+                await hubConnection.SendAsync("JoinLobby", joinCode.ToUpper(), username, myProfession);
+        }
+        catch { errorMessage = "Room not found. Check the code and try again."; }
+        isConnecting = false;
+    }
+
+    private async Task StartLiveScenario()
+    {
+        if (!amIHost || hubConnection == null || currentRoom == null) return;
+        isConnecting = true; StateHasChanged();
+        try
+        {
+            var professions = currentRoom.Players.Select(p => p.Profession).ToList();
+            var scenarioPackage = await GeminiService.GenerateGroupScenarioAsync(professions);
+            if (scenarioPackage != null)
+                await hubConnection.SendAsync("StartScenario", currentRoom.RoomCode, scenarioPackage.Title, scenarioPackage.Description, scenarioPackage.Roles);
+            else
+                await hubConnection.SendAsync("StartScenario", currentRoom.RoomCode, "System Failure",
+                    "The company's primary servers went down. Customers are affected. The board is watching.",
+                    new List<string> { "IT Lead", "Operations Manager", "Customer Relations", "Executive", "Observer" });
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        isConnecting = false;
+    }
+
+    private async Task SendMessage()
+    {
+        if (hubConnection is not null && currentRoom != null && !string.IsNullOrWhiteSpace(currentMessage))
+        {
+            await hubConnection.SendAsync("SendLiveMessage", currentRoom.RoomCode, currentMessage);
+            currentMessage = string.Empty;
+        }
+    }
+
+    private async Task HandleKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await SendMessage();
+    }
+
+    private async Task EndSimulation()
+    {
+        if (!amIHost || currentRoom == null || hubConnection == null) return;
+        await hubConnection.SendAsync("TriggerEvaluationPhase", currentRoom.RoomCode);
+        var result = await GeminiService.EvaluateGroupSessionAsync(currentRoom.ScenarioTitle, currentRoom.ChatTranscript);
+        await hubConnection.SendAsync("BroadcastEvaluation", currentRoom.RoomCode, result);
+    }
+
+    private void ResetRoom() { currentRoom = null; evaluationResult = null; joinCode = ""; errorMessage = ""; }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection is not null) await hubConnection.DisposeAsync();
+    }
+}

@@ -1,0 +1,93 @@
+@page "/history"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Arena.Data
+@using Arena.Data.Models
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@attribute [Authorize]
+
+<PageTitle>Evaluations — Arena</PageTitle>
+
+<div class="page-pad" style="max-width:860px;margin:0 auto;width:100%;">
+
+    <div class="page-header">
+        <div class="page-title-block">
+            <div class="eyebrow">Performance Log</div>
+            <h2 style="margin:0;">Evaluation History</h2>
+        </div>
+    </div>
+
+    @if (!history.Any())
+    {
+        <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:56px;text-align:center;margin-top:12px;">
+            <div style="font-family:var(--font-display);font-size:1.3rem;font-weight:700;color:var(--ink);margin-bottom:8px;">No sessions yet.</div>
+            <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:22px;line-height:1.65;">Head to the Scenario Hub and complete your first simulation.</p>
+            <a href="/scenarios" class="btn-coral">Go to Hub →</a>
+        </div>
+    }
+    else
+    {
+        <div style="display:flex;flex-direction:column;gap:8px;">
+            @foreach (var session in history)
+            {
+                <a href="/evaluation/@session.Id" style="text-decoration:none;">
+                    <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:16px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;transition:border-color 0.15s,transform 0.15s;cursor:pointer;"
+                        onmouseover="this.style.borderColor='var(--coral)';this.style.transform='translateX(2px)'"
+                        onmouseout="this.style.borderColor='var(--border)';this.style.transform='translateX(0)'">
+
+                        <div style="min-width:0;flex:1;">
+                            <div style="font-family:var(--font-display);font-size:0.95rem;font-weight:700;letter-spacing:-0.01em;color:var(--ink);margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                                @session.Scenario?.Title
+                            </div>
+                            <div style="font-family:var(--font-mono);font-size:0.6rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);">
+                                @session.DatePlayed.ToString("MMM dd, yyyy · h:mm tt")
+                            </div>
+                        </div>
+
+                        <div style="display:flex;align-items:center;gap:24px;flex-shrink:0;">
+                            <div style="text-align:center;">
+                                <div style="font-family:var(--font-display);font-size:1.4rem;font-weight:800;letter-spacing:-0.03em;color:var(--coral);line-height:1;">@session.ClarityScore<span style="font-size:0.7rem;opacity:0.7;">%</span></div>
+                                <div style="font-family:var(--font-mono);font-size:0.55rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);margin-top:1px;">Clarity</div>
+                            </div>
+                            <div style="text-align:center;">
+                                <div style="font-family:var(--font-display);font-size:1.4rem;font-weight:800;letter-spacing:-0.03em;color:var(--ochre);line-height:1;">@session.ConfidenceScore<span style="font-size:0.7rem;opacity:0.7;">%</span></div>
+                                <div style="font-family:var(--font-mono);font-size:0.55rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);margin-top:1px;">Confidence</div>
+                            </div>
+                            <div style="text-align:center;">
+                                <div style="font-family:var(--font-display);font-size:1.4rem;font-weight:800;letter-spacing:-0.03em;color:var(--pink);line-height:1;">@session.EmotionalControlScore<span style="font-size:0.7rem;opacity:0.7;">%</span></div>
+                                <div style="font-family:var(--font-mono);font-size:0.55rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);margin-top:1px;">Composure</div>
+                            </div>
+                            <div style="font-family:var(--font-mono);font-size:0.6rem;font-weight:500;letter-spacing:0.1em;text-transform:uppercase;color:var(--coral);padding-left:16px;border-left:1px solid var(--border);">View →</div>
+                        </div>
+                    </div>
+                </a>
+            }
+        </div>
+    }
+
+</div>
+
+@code {
+    private List<SessionHistory> history = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var username = authState.User.Identity?.Name;
+        if (username != null)
+        {
+            using var ctx = await DbFactory.CreateDbContextAsync();
+            var user = await ctx.Users.FirstOrDefaultAsync(u => u.Username == username);
+            if (user != null)
+            {
+                history = await ctx.SessionHistories
+                    .Include(s => s.Scenario)
+                    .Where(s => s.UserId == user.Id)
+                    .OrderByDescending(s => s.DatePlayed)
+                    .ToListAsync();
+            }
+        }
+    }
+}

@@ -1,0 +1,18 @@
+@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Authorization
+
+<AuthorizeView>
+    <Authorized>
+        <div class="arena-shell">
+            <NavMenu />
+            <div class="arena-main">
+                @Body
+            </div>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <div class="arena-main" style="min-height:100vh;background:var(--cream);">
+            @Body
+        </div>
+    </NotAuthorized>
+</AuthorizeView>

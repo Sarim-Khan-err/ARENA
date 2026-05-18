@@ -1,0 +1,138 @@
+@page "/register"
+@rendermode InteractiveServer
+@using Arena.Services
+@inject IAuthService AuthService
+@inject NavigationManager NavigationManager
+@layout EmptyLayout
+
+<PageTitle>Create Profile — Arena</PageTitle>
+
+<div style="min-height:100vh;background:var(--cream);display:flex;flex-direction:column;">
+
+    <div style="padding:20px 32px;border-bottom:1px solid var(--border);background:var(--cream-3);display:flex;align-items:center;justify-content:space-between;">
+        <a href="/" style="font-family:var(--font-display);font-size:20px;font-weight:800;color:var(--coral);text-decoration:none;">ARENA</a>
+        <span style="font-size:13px;color:var(--ink-2);">Already training? <a href="/login" style="color:var(--coral);font-weight:600;">Sign in →</a></span>
+    </div>
+
+    <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:48px 24px;">
+        <div style="width:100%;max-width:480px;">
+
+            <div style="margin-bottom:28px;">
+                <div class="eyebrow" style="margin-bottom:10px;">New Recruit</div>
+                <h1 style="font-family:var(--font-display);font-size:2.4rem;font-weight:800;letter-spacing:-0.04em;color:var(--ink);line-height:0.95;margin-bottom:12px;">
+                    Join the<br><span style="color:var(--coral);">Arena.</span>
+                </h1>
+                <p style="font-size:14px;color:var(--ink-2);line-height:1.65;">Build your operator profile and start training in under a minute.</p>
+            </div>
+
+            <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:28px;">
+
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div class="alert-error" style="margin-bottom:20px;">@errorMessage</div>
+                }
+
+                <div style="display:grid;gap:14px;">
+
+                    <div>
+                        <label class="field-label">Full Name</label>
+                        <input type="text" class="arena-input form-control" @bind="fullName" placeholder="Jane Doe" style="width:100%;" />
+                    </div>
+
+                    <div style="display:grid;grid-template-columns:1fr 100px;gap:12px;">
+                        <div>
+                            <label class="field-label">Life Stage / Profession</label>
+                            <select class="arena-input form-select" @bind="selectedProfession" style="width:100%;">
+                                <option value="" disabled selected>Select your stage...</option>
+                                <option value="High School Student">High School Student</option>
+                                <option value="University Student">University Student</option>
+                                <option value="Early Career Professional">Early Career Professional</option>
+                                <option value="Experienced Professional">Experienced Professional</option>
+                                <option value="Entrepreneur / Founder">Entrepreneur / Founder</option>
+                                <option value="Manager / Team Lead">Manager / Team Lead</option>
+                                <option value="Custom">Other (specify below)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="field-label">Age</label>
+                            <input type="number" class="arena-input form-control" @bind="age" placeholder="25" min="13" max="100" style="width:100%;" />
+                        </div>
+                    </div>
+
+                    @if (selectedProfession == "Custom")
+                    {
+                        <div>
+                            <label class="field-label">Specify Profession</label>
+                            <input type="text" class="arena-input form-control" @bind="customProfession" placeholder="e.g. Freelance Designer" style="width:100%;" />
+                        </div>
+                    }
+
+                    <hr class="ruled" style="margin:4px 0;" />
+
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                        <div>
+                            <label class="field-label">Choose a Codename</label>
+                            <input type="text" class="arena-input form-control" @bind="username" placeholder="Ghost" style="width:100%;" />
+                        </div>
+                        <div>
+                            <label class="field-label">Password</label>
+                            <input type="password" class="arena-input form-control" @bind="password" placeholder="••••••••" style="width:100%;" />
+                        </div>
+                    </div>
+
+                </div>
+
+                <button class="btn-coral" style="width:100%;padding:14px;margin-top:22px;font-size:0.78rem;justify-content:center;" @onclick="HandleRegistration" disabled="@isProcessing">
+                    @if (isProcessing)
+                    {
+                        <span class="arena-spinner" style="width:15px;height:15px;border-top-color:white;border-color:rgba(255,255,255,0.3);"></span>
+                        <span>Creating Profile...</span>
+                    }
+                    else
+                    {
+                        <span>Create Profile →</span>
+                    }
+                </button>
+
+            </div>
+
+            <p style="text-align:center;margin-top:16px;font-size:11.5px;color:var(--ink-3);line-height:1.6;">
+                By registering you agree to train hard and take no shortcuts.
+            </p>
+
+        </div>
+    </div>
+
+    <div style="font-family:var(--font-display);font-size:clamp(80px,20vw,200px);font-weight:800;color:var(--coral);opacity:0.05;position:fixed;bottom:-20px;right:-10px;letter-spacing:-0.06em;line-height:1;pointer-events:none;user-select:none;">JOIN</div>
+
+</div>
+
+@code {
+    private string fullName = "";
+    private string selectedProfession = "";
+    private string customProfession = "";
+    private int? age;
+    private string username = "";
+    private string password = "";
+    private string errorMessage = "";
+    private bool isProcessing = false;
+
+    private async Task HandleRegistration()
+    {
+        string finalProfession = selectedProfession == "Custom" ? customProfession : selectedProfession;
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password) ||
+            string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(finalProfession) ||
+            age == null || age <= 0)
+        {
+            errorMessage = "Fill in all fields before continuing.";
+            return;
+        }
+        isProcessing = true;
+        var newUser = await AuthService.RegisterUserAsync(username, password, fullName, finalProfession, age.Value);
+        if (newUser == null)
+            errorMessage = "That codename is taken. Pick another.";
+        else
+            NavigationManager.NavigateTo("/login");
+        isProcessing = false;
+    }
+}

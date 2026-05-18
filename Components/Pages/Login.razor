@@ -1,0 +1,109 @@
+@page "/login"
+@rendermode InteractiveServer
+@using Arena.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IAuthService AuthService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@layout EmptyLayout
+
+<PageTitle>Sign In — Arena</PageTitle>
+
+<div style="min-height:100vh;background:var(--cream);display:flex;flex-direction:column;">
+
+    <!-- Top bar -->
+    <div style="padding:20px 32px;border-bottom:1px solid var(--border);background:var(--cream-3);display:flex;align-items:center;justify-content:space-between;">
+        <a href="/" style="font-family:var(--font-display);font-size:20px;font-weight:800;color:var(--coral);text-decoration:none;">ARENA</a>
+        <span style="font-size:13px;color:var(--ink-2);">No account? <a href="/register" style="color:var(--coral);font-weight:600;">Register free →</a></span>
+    </div>
+
+    <!-- Main -->
+    <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:48px 24px;">
+        <div style="width:100%;max-width:400px;">
+
+            <!-- Heading -->
+            <div style="margin-bottom:32px;">
+                <div class="eyebrow" style="margin-bottom:10px;">Welcome back</div>
+                <h1 style="font-family:var(--font-display);font-size:2.6rem;font-weight:800;letter-spacing:-0.04em;color:var(--ink);line-height:0.95;margin-bottom:12px;">
+                    Enter the<br><span style="color:var(--coral);">Arena.</span>
+                </h1>
+                <p style="font-size:14px;color:var(--ink-2);line-height:1.65;">Sign in with your codename and password to resume training.</p>
+            </div>
+
+            <!-- Card -->
+            <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:28px;">
+
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div class="alert-error" style="margin-bottom:20px;">@errorMessage</div>
+                }
+
+                <div style="margin-bottom:16px;">
+                    <label class="field-label">Codename</label>
+                    <input type="text" class="arena-input form-control" @bind="username" placeholder="Your codename" style="width:100%;" />
+                </div>
+                <div style="margin-bottom:24px;">
+                    <label class="field-label">Password</label>
+                    <input type="password" class="arena-input form-control" @bind="password" placeholder="••••••••" style="width:100%;" @onkeyup="HandleKey" />
+                </div>
+
+                <button class="btn-coral" style="width:100%;padding:14px;font-size:0.78rem;justify-content:center;" @onclick="HandleLogin" disabled="@isProcessing">
+                    @if (isProcessing)
+                    {
+                        <span class="arena-spinner" style="width:15px;height:15px;border-top-color:white;border-color:rgba(255,255,255,0.3);"></span>
+                        <span>Authenticating...</span>
+                    }
+                    else
+                    {
+                        <span>Enter Arena →</span>
+                    }
+                </button>
+
+            </div>
+
+            <div style="text-align:center;margin-top:20px;font-size:13px;color:var(--ink-2);">
+                New recruit? <a href="/register" style="color:var(--coral);font-weight:600;">Create your profile →</a>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- BG word decoration -->
+    <div style="font-family:var(--font-display);font-size:clamp(80px,20vw,200px);font-weight:800;color:var(--coral);opacity:0.05;position:fixed;bottom:-20px;right:-10px;letter-spacing:-0.06em;line-height:1;pointer-events:none;user-select:none;">LOGIN</div>
+
+</div>
+
+@code {
+    private string username = "";
+    private string password = "";
+    private string errorMessage = "";
+    private bool isProcessing = false;
+
+    private async Task HandleKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await HandleLogin();
+    }
+
+    private async Task HandleLogin()
+    {
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+        {
+            errorMessage = "Enter your codename and password.";
+            return;
+        }
+        isProcessing = true;
+        errorMessage = "";
+        var user = await AuthService.AuthenticateUserAsync(username, password);
+        if (user != null)
+        {
+            var customProvider = (CustomAuthStateProvider)AuthStateProvider;
+            customProvider.MarkUserAsAuthenticated(user.Username);
+            NavigationManager.NavigateTo("/dashboard");
+        }
+        else
+        {
+            errorMessage = "Invalid credentials. Check your codename and password.";
+        }
+        isProcessing = false;
+    }
+}

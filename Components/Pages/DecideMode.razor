@@ -1,0 +1,514 @@
+@page "/decide"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using Arena.Services
+@using Arena.Data
+@using Arena.Data.Models
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IGeminiService GeminiService
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@attribute [Authorize]
+
+<PageTitle>Decide Mode — Arena</PageTitle>
+
+<div class="page-pad" style="max-width:720px;margin:0 auto;width:100%;">
+
+    @if (phase == "intro")
+    {
+        <!-- ===== INTRO ===== -->
+        <div>
+            <div class="eyebrow" style="margin-bottom:10px;">Rapid Fire · Branching Crisis</div>
+            <h2 style="font-family:var(--font-display);font-size:clamp(1.8rem,4vw,2.8rem);font-weight:800;letter-spacing:-0.04em;line-height:1;margin:0 0 14px;">
+                One crisis.<br>
+                <span style="color:var(--coral);">Five decisions.</span>
+            </h2>
+            <p style="font-size:14px;color:var(--ink-2);line-height:1.75;max-width:480px;margin-bottom:28px;">
+                You'll be dropped into a real workplace crisis. Read the situation carefully — then make a call. Each answer shapes the next question. Every choice has consequences. There's no ideal path.
+            </p>
+
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:32px;">
+                <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:18px;text-align:center;">
+                    <div style="font-family:var(--font-display);font-size:2rem;font-weight:800;letter-spacing:-0.04em;color:var(--coral);">1</div>
+                    <div class="eyebrow" style="margin-top:4px;">Scenario</div>
+                </div>
+                <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:18px;text-align:center;">
+                    <div style="font-family:var(--font-display);font-size:2rem;font-weight:800;letter-spacing:-0.04em;color:var(--ochre);">5</div>
+                    <div class="eyebrow" style="margin-top:4px;">Decisions</div>
+                </div>
+                <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:18px;text-align:center;">
+                    <div style="font-family:var(--font-display);font-size:2rem;font-weight:800;letter-spacing:-0.04em;color:var(--pink);">30s</div>
+                    <div class="eyebrow" style="margin-top:4px;">Per Decision</div>
+                </div>
+            </div>
+
+            <div style="background:var(--cream-3);border:1px solid var(--border);border-left:4px solid var(--ochre);border-radius:var(--r-sm);padding:18px;margin-bottom:28px;">
+                <div class="eyebrow" style="color:var(--ochre);margin-bottom:8px;">How it works</div>
+                <div style="font-size:13px;color:var(--ink-2);line-height:1.75;">
+                    The AI generates a complete crisis scenario first. You read it at your own pace — when you're ready, you start the clock. Each of the 5 decisions follows naturally from the one before. At the end, you get a full debrief on your judgment across the arc.
+                </div>
+            </div>
+
+            <button class="btn-coral" style="padding:16px 40px;font-size:0.8rem;" @onclick="GenerateScenario" disabled="@isLoading">
+                @if (isLoading)
+                {
+                    <span class="arena-spinner" style="width:15px;height:15px;border-top-color:white;border-color:rgba(255,255,255,0.3);"></span>
+                    <span>Generating Crisis...</span>
+                }
+                else
+                {
+                    <span>Generate My Crisis →</span>
+                }
+            </button>
+        </div>
+    }
+
+    else if (phase == "brief")
+    {
+        <!-- ===== SCENARIO BRIEF — read at your own pace ===== -->
+        <div>
+            <div class="eyebrow eyebrow-coral" style="margin-bottom:14px;">Your Crisis Brief — Read carefully</div>
+
+            <div style="background:var(--ink);border-radius:var(--r-sm);padding:32px;margin-bottom:20px;position:relative;overflow:hidden;">
+                <div style="font-family:var(--font-mono);font-size:0.6rem;font-weight:500;letter-spacing:0.2em;text-transform:uppercase;color:rgba(255,255,255,0.35);margin-bottom:16px;">The Situation</div>
+                <div style="font-size:15px;color:white;line-height:1.8;font-weight:400;">
+                    @scenarioContext
+                </div>
+                <div style="font-family:var(--font-display);font-size:100px;font-weight:800;color:rgba(255,255,255,0.04);position:absolute;bottom:-16px;right:-8px;line-height:1;letter-spacing:-0.06em;pointer-events:none;">CRISIS</div>
+            </div>
+
+            <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:18px;margin-bottom:24px;">
+                <div class="eyebrow" style="margin-bottom:10px;">Your Role</div>
+                <div style="font-size:14px;color:var(--ink);font-weight:600;">@userRole</div>
+            </div>
+
+            <div style="background:var(--ochre-pale);border:1px solid var(--ochre);border-radius:var(--r-sm);padding:14px 18px;margin-bottom:24px;display:flex;align-items:center;gap:12px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--ochre)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                <div style="font-size:13px;color:#7a5300;line-height:1.6;">Once you click Start, the 30-second timer begins for each decision. Take your time reading this brief first.</div>
+            </div>
+
+            <button class="btn-coral" style="padding:16px 40px;font-size:0.8rem;" @onclick="StartCrisis">
+                I'm Ready — Start the Crisis →
+            </button>
+        </div>
+    }
+
+    else if (phase == "question" && currentQuestion != null)
+    {
+        <!-- ===== DECISION QUESTION ===== -->
+
+        <!-- Progress bar -->
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
+            @for (int i = 0; i < TotalRounds; i++)
+            {
+                var iCopy = i;
+                <div style="flex:1;height:4px;border-radius:0;background:@(iCopy < currentIndex ? "var(--coral)" : iCopy == currentIndex ? "var(--ochre)" : "var(--border)");transition:background 0.3s;"></div>
+            }
+        </div>
+
+        <!-- Timer + round label -->
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+            <div class="eyebrow eyebrow-coral">Decision @(currentIndex + 1) of @TotalRounds</div>
+            <div style="display:flex;align-items:center;gap:8px;">
+                <div style="width:32px;height:32px;border-radius:50%;border:2px solid @(timeLeft <= 10 ? "var(--coral)" : "var(--border)");display:flex;align-items:center;justify-content:center;transition:border-color 0.3s;">
+                    <span style="font-family:var(--font-display);font-size:0.85rem;font-weight:800;color:@(timeLeft <= 10 ? "var(--coral)" : "var(--ink)");transition:color 0.3s;">@timeLeft</span>
+                </div>
+                <span style="font-family:var(--font-mono);font-size:0.6rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--ink-3);">sec</span>
+            </div>
+        </div>
+
+        <!-- Timer fill bar -->
+        <div style="height:3px;background:var(--border);border-radius:0;overflow:hidden;margin-bottom:20px;">
+            <div style="height:3px;background:@(timeLeft <= 10 ? "var(--coral)" : "var(--ochre)");border-radius:0;transition:width 1s linear,background 0.3s;width:@(timeLeft * (100.0/TimerSeconds))%;"></div>
+        </div>
+
+        <!-- Context carry-forward (what happened so far) -->
+        @if (!string.IsNullOrEmpty(currentQuestion.PreviousOutcome))
+        {
+            <div style="background:var(--cream-2);border:1px solid var(--border);border-radius:var(--r-sm);padding:14px 18px;margin-bottom:16px;font-size:13px;color:var(--ink-2);line-height:1.65;border-left:3px solid var(--coral-dim);">
+                <span style="font-family:var(--font-mono);font-size:0.6rem;font-weight:500;letter-spacing:0.14em;text-transform:uppercase;color:var(--ink-3);display:block;margin-bottom:5px;">What happened:</span>
+                @currentQuestion.PreviousOutcome
+            </div>
+        }
+
+        <!-- Question -->
+        <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:24px;margin-bottom:16px;">
+            <div class="eyebrow" style="margin-bottom:10px;">The Decision Point</div>
+            <div style="font-size:15px;color:var(--ink);line-height:1.75;font-weight:500;">
+                @currentQuestion.Question
+            </div>
+        </div>
+
+        <!-- Options -->
+        <div style="display:flex;flex-direction:column;gap:10px;">
+            @foreach (var opt in currentQuestion.Options)
+            {
+                var optCopy = opt;
+                <button style="background:var(--cream-3);border:1.5px solid var(--border);border-radius:var(--r-sm);padding:18px 20px;text-align:left;cursor:pointer;transition:all 0.15s var(--ease);display:flex;align-items:flex-start;gap:14px;width:100%;"
+                    onmouseover="this.style.borderColor='var(--coral)';this.style.background='var(--coral-pale)'"
+                    onmouseout="this.style.borderColor='var(--border)';this.style.background='var(--cream-3)'"
+                    @onclick="@(() => HandleAnswer(optCopy))">
+                    <div style="width:26px;height:26px;border-radius:50%;border:1.5px solid var(--coral-dim);background:var(--coral-pale);display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:0.6rem;font-weight:500;color:var(--coral);flex-shrink:0;margin-top:1px;">@opt.Label</div>
+                    <div style="font-size:13.5px;color:var(--ink);line-height:1.65;font-weight:400;">@opt.Text</div>
+                </button>
+            }
+        </div>
+
+        <div style="margin-top:14px;text-align:center;font-family:var(--font-mono);font-size:0.62rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);">
+            Choose carefully — your next situation depends on this.
+        </div>
+    }
+
+    else if (phase == "between" && lastResult != null)
+    {
+        <!-- ===== BETWEEN QUESTIONS — brief consequence reveal ===== -->
+        <div>
+            <div class="eyebrow eyebrow-coral" style="margin-bottom:12px;">Decision @currentIndex of @TotalRounds · Consequence</div>
+
+            <div style="background:var(--cream-3);border:1px solid var(--border);border-left:4px solid var(--coral);border-radius:var(--r-sm);padding:24px;margin-bottom:20px;">
+                <div class="eyebrow" style="margin-bottom:8px;">You chose</div>
+                <div style="font-size:14px;color:var(--ink);font-weight:600;margin-bottom:16px;">@lastResult.ChosenOption</div>
+                <div class="eyebrow" style="color:var(--ochre);margin-bottom:8px;">Immediate consequence</div>
+                <p style="font-size:13.5px;color:var(--ink-2);line-height:1.75;margin:0;">@lastResult.ImmediateConsequence</p>
+            </div>
+
+            @if (currentIndex < TotalRounds)
+            {
+                <button class="btn-coral" style="width:100%;justify-content:center;padding:14px;" @onclick="LoadNextQuestion" disabled="@isLoading">
+                    @if (isLoading)
+                    {
+                        <span class="arena-spinner" style="width:15px;height:15px;border-top-color:white;border-color:rgba(255,255,255,0.3);"></span>
+                        <span>Crisis continues...</span>
+                    }
+                    else
+                    {
+                        <span>Face What Comes Next →</span>
+                    }
+                </button>
+            }
+            else
+            {
+                <button class="btn-coral" style="width:100%;justify-content:center;padding:14px;" @onclick="LoadDebrief" disabled="@isLoading">
+                    @if (isLoading)
+                    {
+                        <span class="arena-spinner" style="width:15px;height:15px;border-top-color:white;border-color:rgba(255,255,255,0.3);"></span>
+                        <span>Generating your debrief...</span>
+                    }
+                    else
+                    {
+                        <span>View Full Debrief →</span>
+                    }
+                </button>
+            }
+        </div>
+    }
+
+    else if (phase == "summary")
+    {
+        <!-- ===== FINAL DEBRIEF ===== -->
+        <div>
+            <div class="eyebrow" style="margin-bottom:10px;">After Action Report</div>
+            <h2 style="font-family:var(--font-display);font-size:clamp(1.6rem,4vw,2.4rem);font-weight:800;letter-spacing:-0.04em;margin:0 0 8px;line-height:1;">
+                Crisis Debrief.
+            </h2>
+            <p style="font-size:14px;color:var(--ink-2);margin-bottom:24px;">Here's how your decisions played out across the full arc of this crisis.</p>
+
+            <!-- Decision log -->
+            <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:24px;">
+                @for (int i = 0; i < results.Count; i++)
+                {
+                    var r = results[i];
+                    var roundNum = i + 1;
+                    <div style="background:var(--cream-3);border:1px solid var(--border);border-radius:var(--r-sm);padding:18px 20px;">
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                            <div class="eyebrow eyebrow-coral">Decision @roundNum</div>
+                        </div>
+                        <div style="font-size:13px;color:var(--ink);font-weight:600;margin-bottom:6px;">@r.ChosenOption</div>
+                        <div style="font-size:12.5px;color:var(--ink-2);line-height:1.65;">@r.ImmediateConsequence</div>
+                    </div>
+                }
+            </div>
+
+            <!-- Overall AI assessment -->
+            @if (!string.IsNullOrEmpty(overallFeedback))
+            {
+                <div style="background:var(--ink);border-radius:var(--r-sm);padding:28px;margin-bottom:24px;position:relative;overflow:hidden;">
+                    <div class="eyebrow" style="color:rgba(255,255,255,0.4);margin-bottom:12px;">AI Assessment · Full Arc</div>
+                    <p style="font-size:14px;color:rgba(255,255,255,0.85);line-height:1.8;margin:0;">@overallFeedback</p>
+                    <div style="font-family:var(--font-display);font-size:80px;font-weight:800;color:rgba(255,255,255,0.04);position:absolute;bottom:-12px;right:-8px;line-height:1;letter-spacing:-0.06em;pointer-events:none;">END</div>
+                </div>
+            }
+
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button class="btn-coral" style="flex:1;justify-content:center;padding:14px;" @onclick="ResetSession">New Crisis →</button>
+                <a href="/dashboard" class="btn-ghost">Dashboard</a>
+            </div>
+        </div>
+    }
+
+    else if (isLoading)
+    {
+        <div style="display:flex;align-items:center;justify-content:center;height:60vh;flex-direction:column;gap:16px;">
+            <span class="arena-spinner" style="width:28px;height:28px;border-width:3px;"></span>
+            <div style="font-family:var(--font-mono);font-size:0.72rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--ink-3);">The crisis is unfolding...</div>
+        </div>
+    }
+
+</div>
+
+@code {
+    private const int TotalRounds = 5;
+    private const int TimerSeconds = 30;
+
+    private string phase = "intro";
+    private bool isLoading = false;
+    private int currentIndex = 0;
+    private int timeLeft = TimerSeconds;
+    private System.Threading.Timer? timer;
+
+    // Scenario state
+    private string scenarioContext = "";
+    private string userRole = "";
+    private string scenarioTitle = "";
+
+    // Current question
+    private CrisisQuestion? currentQuestion;
+
+    // Results tracking
+    private DecideResult? lastResult;
+    private List<DecideResult> results = new();
+    private string overallFeedback = "";
+
+    // Build a running summary of choices for context
+    private string GetChoiceHistory()
+    {
+        if (!results.Any()) return "No decisions made yet.";
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < results.Count; i++)
+        {
+            sb.AppendLine($"Decision {i + 1}: {results[i].ChosenOption}");
+            sb.AppendLine($"Outcome: {results[i].ImmediateConsequence}");
+        }
+        return sb.ToString();
+    }
+
+    // ─── STEP 1: Generate the scenario brief ───────────────────────
+    private async Task GenerateScenario()
+    {
+        isLoading = true;
+        StateHasChanged();
+        try
+        {
+            var prompt = @"Generate a realistic, high-stakes workplace crisis scenario for a communication training simulation.
+
+Return ONLY valid JSON (no markdown, no explanation) with this exact structure:
+{
+  ""title"": ""Short scenario title"",
+  ""context"": ""3-4 sentences describing the crisis situation in vivid detail. Make it feel real and urgent."",
+  ""userRole"": ""The user's specific job title and role in this crisis (e.g. 'You are the Product Manager who owns this launch.')""
+}
+
+The scenario should involve communication under pressure — e.g. a product launch gone wrong, a team conflict escalating, a client about to walk, a public failure, a leadership breakdown. Make it complex enough that reasonable people could disagree on the right path.";
+
+            var raw = await GeminiService.GetSparringResponseAsync(
+                "You are a scenario writer for a high-stakes business communication training platform. Always respond with only valid JSON.", prompt);
+            var cleaned = raw.Replace("```json", "").Replace("```", "").Trim();
+            var json = System.Text.Json.JsonDocument.Parse(cleaned).RootElement;
+            scenarioTitle = json.GetProperty("title").GetString() ?? "The Crisis";
+            scenarioContext = json.GetProperty("context").GetString() ?? "A major crisis has hit your organization.";
+            userRole = json.GetProperty("userRole").GetString() ?? "You are a senior manager responsible for resolving this.";
+        }
+        catch
+        {
+            scenarioTitle = "The Product Launch Disaster";
+            scenarioContext = "Your company's flagship product just launched — and it's broken. Customers are posting screenshots of critical errors publicly. Your Slack is flooded. The CEO is asking for a status update in 20 minutes. Your dev lead says it'll take 4 hours to fix. Your marketing team has already sent 50,000 emails promoting the launch.";
+            userRole = "You are the Product Manager who owns this launch and is accountable for every decision made in the next hour.";
+        }
+
+        isLoading = false;
+        phase = "brief";
+    }
+
+    // ─── STEP 2: User reads brief, clicks start ─────────────────────
+    private async Task StartCrisis()
+    {
+        isLoading = true;
+        StateHasChanged();
+        await LoadNextQuestion();
+        isLoading = false;
+        phase = "question";
+        StartTimer();
+    }
+
+    // ─── Load a question from AI ────────────────────────────────────
+    private async Task LoadNextQuestion()
+    {
+        isLoading = true;
+        try
+        {
+            var history = GetChoiceHistory();
+            var previousOutcome = results.Any() ? results.Last().ImmediateConsequence : "";
+
+            var prompt = $@"You are running a branching crisis simulation. Here is the full scenario:
+
+SCENARIO: {scenarioContext}
+USER ROLE: {userRole}
+DECISION NUMBER: {currentIndex + 1} of {TotalRounds}
+
+PREVIOUS DECISIONS AND OUTCOMES:
+{history}
+
+Generate the next decision point. It must flow DIRECTLY from what happened before — reference the specific outcome of the last decision if there was one. Make it feel like a natural next beat in a real crisis.
+
+Return ONLY valid JSON:
+{{
+  ""previousOutcome"": ""One sentence summarizing what just happened as a result of the last choice (empty string if this is decision 1)"",
+  ""question"": ""A specific, urgent question the user must answer right now. 2-3 sentences max. Make it concrete and time-pressured."",
+  ""options"": [
+    {{""label"": ""A"", ""text"": ""Full description of this option — be specific, 1-2 sentences.""}},
+    {{""label"": ""B"", ""text"": ""Full description of this option — be specific, 1-2 sentences.""}},
+    {{""label"": ""C"", ""text"": ""Full description of this option — be specific, 1-2 sentences.""}}
+  ]
+}}
+
+Make all three options genuinely defensible — no obvious right answer.";
+
+            var raw = await GeminiService.GetSparringResponseAsync(
+                "You are a crisis simulation engine. Always respond with only valid JSON.", prompt);
+            var cleaned = raw.Replace("```json", "").Replace("```", "").Trim();
+            var json = System.Text.Json.JsonDocument.Parse(cleaned).RootElement;
+
+            var options = new List<CrisisOption>();
+            foreach (var opt in json.GetProperty("options").EnumerateArray())
+            {
+                options.Add(new CrisisOption(
+                    opt.GetProperty("label").GetString() ?? "?",
+                    opt.GetProperty("text").GetString() ?? ""));
+            }
+
+            currentQuestion = new CrisisQuestion(
+                json.TryGetProperty("previousOutcome", out var po) ? po.GetString() ?? "" : "",
+                json.GetProperty("question").GetString() ?? "What do you do next?",
+                options);
+        }
+        catch
+        {
+            // Fallback question
+            currentQuestion = new CrisisQuestion(
+                results.Any() ? "The situation has shifted — new information just came in." : "",
+                "Your team is looking to you for direction right now. The clock is running. What's your call?",
+                new List<CrisisOption>
+                {
+                    new("A", "Address the team publicly right now — give them a clear status and next steps."),
+                    new("B", "Pull your core 3 people into a private call first, align internally, then communicate out."),
+                    new("C", "Send a written update to stakeholders immediately to get ahead of the narrative.")
+                });
+        }
+        isLoading = false;
+    }
+
+    private void StartTimer()
+    {
+        timeLeft = TimerSeconds;
+        timer?.Dispose();
+        timer = new System.Threading.Timer(async _ =>
+        {
+            if (timeLeft > 0)
+            {
+                timeLeft--;
+                await InvokeAsync(StateHasChanged);
+            }
+            if (timeLeft <= 0)
+            {
+                timer?.Dispose();
+                await InvokeAsync(() => HandleAnswer(new CrisisOption("—", "Time ran out — no decision made in time.")));
+            }
+        }, null, 1000, 1000);
+    }
+
+    // ─── STEP 3: User picks an option ───────────────────────────────
+    private async Task HandleAnswer(CrisisOption chosen)
+    {
+        timer?.Dispose();
+        timer = null;
+        phase = "loading";
+        isLoading = true;
+        StateHasChanged();
+
+        // Generate immediate consequence
+        var consequence = "";
+        try
+        {
+            var p = $@"Crisis: {scenarioContext}
+User role: {userRole}
+Decision {currentIndex + 1}: {chosen.Text}
+Previous decisions: {GetChoiceHistory()}
+
+In 2-3 sentences, describe the immediate consequence of this specific choice. Be concrete — what happened next in the room, in the meeting, in the Slack? Make it feel real. Don't evaluate or judge — just describe what happens.";
+
+            consequence = await GeminiService.GetSparringResponseAsync(
+                "You are a crisis simulation narrator. Be vivid and specific. 2-3 sentences only.", p);
+        }
+        catch
+        {
+            consequence = "The room shifts. Your choice sets a new direction — for better or worse, the next phase of the crisis begins.";
+        }
+
+        currentIndex++;
+        lastResult = new DecideResult(chosen.Text, consequence);
+        results.Add(lastResult);
+        isLoading = false;
+        phase = "between";
+        StateHasChanged();
+    }
+
+    // ─── STEP 4: Load final debrief ─────────────────────────────────
+    private async Task LoadDebrief()
+    {
+        isLoading = true;
+        StateHasChanged();
+        try
+        {
+            var history = GetChoiceHistory();
+            var p = $@"Crisis scenario: {scenarioContext}
+User role: {userRole}
+
+Full decision arc:
+{history}
+
+Write a 3-4 sentence holistic assessment of how this person handled the crisis arc. What does their pattern of decisions reveal about their communication instincts? Where did they show strength? Where did they leave value on the table? Be direct, specific, and honest. Don't be generic.";
+
+            overallFeedback = await GeminiService.GetSparringResponseAsync(
+                "You are a senior executive coach giving a post-crisis debrief. Be honest, specific, and direct.", p);
+        }
+        catch
+        {
+            overallFeedback = "Your decisions show a consistent pattern under pressure. Review each choice above and ask yourself: where did you lead, and where did you react?";
+        }
+        isLoading = false;
+        phase = "summary";
+    }
+
+    private void ResetSession()
+    {
+        timer?.Dispose();
+        phase = "intro";
+        currentIndex = 0;
+        results.Clear();
+        currentQuestion = null;
+        lastResult = null;
+        overallFeedback = "";
+        scenarioContext = "";
+        userRole = "";
+        scenarioTitle = "";
+        timeLeft = TimerSeconds;
+    }
+
+    public void Dispose() => timer?.Dispose();
+
+    // ─── Models ────────────────────────────────────────────────────
+    private record CrisisOption(string Label, string Text);
+    private record CrisisQuestion(string PreviousOutcome, string Question, List<CrisisOption> Options);
+    private record DecideResult(string ChosenOption, string ImmediateConsequence);
+}
